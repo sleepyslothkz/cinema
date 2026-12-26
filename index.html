@@ -1,93 +1,366 @@
 <!DOCTYPE html>
 <html lang="ru">
-<head> <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#0d1117">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Секундомер</title>
+<meta name="claude:search" content="Секундомер с кругами и историей замеров. Есть боковое меню, тёмная и светлая тема, звук и вибрация на старт и стоп, раздел о приложении с подписью By khair. Тёмный минималистичный вид в стиле терминала. Похож на приложение часов или таймера.">
+
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0d1117" id="themeColor">
 <script>
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 </script>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Секундомер</title>
-  <style>
-    body {
-      margin: 0;
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      background: #14161f;
-      color: #f3f5f8;
-      font-family: system-ui, -apple-system, sans-serif;
-    }
-    #display {
-      font-size: 3.5rem;
-      font-variant-numeric: tabular-nums;
-      background: #202433;
-      padding: 24px 36px;
-      border-radius: 20px;
-      margin-bottom: 32px;
-      color: #4ade80;
-    }
-    .btns { display: flex; gap: 16px; }
-    button {
-      border: 0;
-      border-radius: 14px;
-      padding: 16px 28px;
-      font-size: 1.1rem;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    #toggle { background: #22c55e; color: #0b130e; }
-    #reset { background: #ef4444; color: #fff; }
-  </style>
+<style>
+:root {
+  --bg: #0d1117; --card: #161b22; --line: #263040; --text: #e6edf3; --dim: #7d8590;
+  --accent: #44ff88; --accent-d: #0d2a1a; --red: #ff5c5c; --red-d: #2d1214; --best: #44ff88; --worst: #ff7a7a;
+}
+[data-theme="light"] {
+  --bg: #f4f6f8; --card: #ffffff; --line: #d8dee6; --text: #14181d; --dim: #5d6773;
+  --accent: #0a9a4a; --accent-d: #dff5e8; --red: #d93636; --red-d: #fde4e4; --best: #0a9a4a; --worst: #d93636;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);
+  display: flex; flex-direction: column; overflow: hidden; user-select: none; -webkit-user-select: none;
+}
+header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 16px; border-bottom: 1px solid var(--line); flex-shrink: 0;
+}
+.brand { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 15px; color: var(--accent); letter-spacing: 1px; }
+.brand span { color: var(--dim); }
+.menu-btn {
+  background: var(--card); border: 1px solid var(--line); color: var(--text);
+  width: 42px; height: 42px; border-radius: 10px; font-size: 20px; cursor: pointer;
+}
+main { flex: 1; overflow-y: auto; padding: 16px; }
+.view { display: none; }
+.view.active { display: block; }
+
+/* Stopwatch */
+.display {
+  text-align: center; padding: 28px 0 22px;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: clamp(44px, 15vw, 72px); font-weight: 600; letter-spacing: 2px; font-variant-numeric: tabular-nums;
+}
+.display small { font-size: 0.5em; color: var(--dim); }
+.lap-now { text-align: center; color: var(--dim); font-family: ui-monospace, monospace; font-size: 15px; margin-top: -14px; margin-bottom: 20px; height: 20px; }
+.controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
+.btn {
+  border: 1px solid var(--line); background: var(--card); color: var(--text);
+  border-radius: 14px; padding: 18px 0; font-size: 16px; font-weight: 600; cursor: pointer;
+  touch-action: manipulation;
+}
+.btn:active { transform: scale(0.97); }
+.btn:disabled { opacity: 0.35; }
+.btn.go { background: var(--accent-d); color: var(--accent); border-color: var(--accent); }
+.btn.stop { background: var(--red-d); color: var(--red); border-color: var(--red); }
+.laps { border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; }
+.laps:empty { display: none; }
+.lap-row {
+  display: grid; grid-template-columns: 40px 1fr 1fr; gap: 8px; padding: 12px 14px;
+  border-bottom: 1px solid var(--line); font-family: ui-monospace, monospace; font-size: 15px; font-variant-numeric: tabular-nums;
+}
+.lap-row:last-child { border-bottom: none; }
+.lap-row .n { color: var(--dim); }
+.lap-row .tot { text-align: right; color: var(--dim); }
+.lap-row.best .split { color: var(--best); }
+.lap-row.worst .split { color: var(--worst); }
+
+/* Titles */
+h2 { font-size: 20px; margin-bottom: 14px; }
+.empty { color: var(--dim); text-align: center; padding: 40px 0; }
+
+/* History */
+.session { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 10px; }
+.session .top { display: flex; justify-content: space-between; align-items: baseline; }
+.session .total { font-family: ui-monospace, monospace; font-size: 20px; color: var(--accent); }
+.session .meta { color: var(--dim); font-size: 13px; margin-top: 4px; }
+.session .more { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; display: none; }
+.session.open .more { display: block; }
+.session .more div { font-family: ui-monospace, monospace; font-size: 14px; display: flex; justify-content: space-between; padding: 3px 0; color: var(--dim); }
+
+/* Settings */
+.setting {
+  display: flex; align-items: center; justify-content: space-between;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-bottom: 10px;
+}
+.setting .t { font-size: 16px; }
+.setting .d { font-size: 13px; color: var(--dim); margin-top: 2px; }
+.switch { position: relative; width: 50px; height: 30px; flex-shrink: 0; }
+.switch input { opacity: 0; width: 100%; height: 100%; position: absolute; z-index: 2; cursor: pointer; }
+.switch i { position: absolute; inset: 0; background: var(--line); border-radius: 30px; transition: 0.2s; }
+.switch i::after { content: ''; position: absolute; width: 24px; height: 24px; left: 3px; top: 3px; border-radius: 50%; background: #fff; transition: 0.2s; }
+.switch input:checked + i { background: var(--accent); }
+.switch input:checked + i::after { transform: translateX(20px); }
+.btn.danger { width: 100%; margin-top: 6px; color: var(--red); border-color: var(--red); background: var(--red-d); padding: 14px 0; }
+
+/* About */
+.about { text-align: center; padding-top: 20px; }
+.about .logo { font-size: 64px; }
+.about h3 { font-family: ui-monospace, monospace; color: var(--accent); margin: 10px 0 4px; font-size: 22px; }
+.about p { color: var(--dim); font-size: 14px; line-height: 1.6; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 18px 0; }
+.chips span { border: 1px solid var(--line); background: var(--card); border-radius: 20px; padding: 6px 12px; font-family: ui-monospace, monospace; font-size: 12px; }
+.code {
+  text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px;
+  font-family: ui-monospace, monospace; font-size: 13px; line-height: 1.7; color: var(--dim); margin-top: 14px;
+}
+.code b { color: var(--accent); font-weight: 400; }
+
+/* Drawer */
+.overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.55); opacity: 0; pointer-events: none; transition: 0.2s; z-index: 10; }
+.overlay.show { opacity: 1; pointer-events: auto; }
+.drawer {
+  position: fixed; top: 0; bottom: 0; right: 0; width: 78%; max-width: 300px; z-index: 11;
+  background: var(--card); border-left: 1px solid var(--line); transform: translateX(100%); transition: 0.25s;
+  padding: calc(env(safe-area-inset-top) + 20px) 14px 20px; display: flex; flex-direction: column; gap: 6px;
+}
+.drawer.show { transform: translateX(0); }
+.drawer .head { font-family: ui-monospace, monospace; color: var(--accent); padding: 4px 10px 14px; font-size: 14px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.nav { background: none; border: none; color: var(--text); text-align: left; font-size: 16px; padding: 14px 12px; border-radius: 10px; cursor: pointer; }
+.nav.active { background: var(--accent-d); color: var(--accent); }
+</style>
 </head>
 <body>
-  <div id="display">00:00.00</div>
-  <div class="btns">
-    <button id="toggle">Старт</button>
-    <button id="reset">Сброс</button>
-  </div>
 
-  <script>
-    let running = false, startTime = 0, elapsed = 0, rafId = null;
-    const display = document.getElementById('display');
-    const toggle = document.getElementById('toggle');
-    const reset = document.getElementById('reset');
+<header>
+  <div class="brand"><span>&gt;</span> By khair</div>
+  <button class="menu-btn" id="menuBtn" aria-label="Меню">☰</button>
+</header>
 
-    function fmt(ms) {
-      const cs = Math.floor((ms % 1000) / 10);
-      const s = Math.floor(ms / 1000) % 60;
-      const m = Math.floor(ms / 60000);
-      return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}.${String(cs).padStart(2,'0')}`;
+<main>
+  <!-- Секундомер -->
+  <section class="view active" id="v-main">
+    <div class="display" id="display">00:00<small>.00</small></div>
+    <div class="lap-now" id="lapNow"></div>
+    <div class="controls">
+      <button class="btn" id="lapBtn" disabled>Круг</button>
+      <button class="btn go" id="startBtn">Старт</button>
+    </div>
+    <button class="btn" id="resetBtn" style="width:100%;margin-bottom:20px" disabled>Сброс</button>
+    <div class="laps" id="laps"></div>
+  </section>
+
+  <!-- История -->
+  <section class="view" id="v-history">
+    <h2>История</h2>
+    <div id="historyList"></div>
+  </section>
+
+  <!-- Настройки -->
+  <section class="view" id="v-settings">
+    <h2>Настройки</h2>
+    <div class="setting">
+      <div><div class="t">Светлая тема</div><div class="d">Переключить оформление</div></div>
+      <label class="switch"><input type="checkbox" id="optTheme"><i></i></label>
+    </div>
+    <div class="setting">
+      <div><div class="t">Звук</div><div class="d">Сигнал на старт, круг и стоп</div></div>
+      <label class="switch"><input type="checkbox" id="optSound"><i></i></label>
+    </div>
+    <div class="setting">
+      <div><div class="t">Вибрация</div><div class="d">Отклик при нажатиях</div></div>
+      <label class="switch"><input type="checkbox" id="optVibe"><i></i></label>
+    </div>
+    <button class="btn danger" id="clearBtn">Очистить историю</button>
+  </section>
+
+  <!-- О приложении -->
+  <section class="view" id="v-about">
+    <div class="about">
+      <div class="logo">⏱</div>
+      <h3>Секундомер</h3>
+      <p>Версия 1.0 · by khair</p>
+      <div class="chips">
+        <span>HTML</span><span>CSS</span><span>JavaScript</span><span>PWA</span><span>GitHub Pages</span>
+      </div>
+      <p>Лёгкое приложение без рекламы и регистрации.<br>Работает без интернета и обновляется само.</p>
+      <div class="code">
+        <b>const</b> author = <b>"khair"</b>;<br>
+        <b>const</b> stack = ["html", "css", "js"];<br>
+        <b>console</b>.log("built on a phone 📱");
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="overlay" id="overlay"></div>
+<nav class="drawer" id="drawer">
+  <div class="head">&gt; By khair</div>
+  <button class="nav active" data-view="main">⏱  Секундомер</button>
+  <button class="nav" data-view="history">🕘  История</button>
+  <button class="nav" data-view="settings">⚙️  Настройки</button>
+  <button class="nav" data-view="about">ℹ️  О приложении</button>
+</nav>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ---------- Хранилище ---------- */
+  function load(key, def) { try { var v = localStorage.getItem(key); return v === null ? def : JSON.parse(v); } catch (e) { return def; } }
+  function save(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
+
+  var settings = load('sw_settings', { light: false, sound: true, vibe: true });
+  var history = load('sw_history', []);
+
+  /* ---------- Состояние ---------- */
+  var running = false, startTs = 0, base = 0, lapBase = 0, laps = [], raf = null;
+
+  /* ---------- Формат ---------- */
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmt(ms) {
+    var cs = Math.floor(ms / 10) % 100;
+    var s = Math.floor(ms / 1000) % 60;
+    var m = Math.floor(ms / 60000) % 60;
+    var h = Math.floor(ms / 3600000);
+    return (h ? h + ':' + pad(m) : pad(m)) + ':' + pad(s) + '.' + pad(cs);
+  }
+  function now() { return base + (running ? Date.now() - startTs : 0); }
+
+  /* ---------- Звук и вибрация ---------- */
+  var ctx = null;
+  function beep(freq, dur) {
+    if (!settings.sound) return;
+    try {
+      ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+      var o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = freq; o.type = 'sine';
+      g.gain.setValueAtTime(0.15, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
+      o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + dur);
+    } catch (e) {}
+  }
+  function vibe(ms) { if (settings.vibe && navigator.vibrate) navigator.vibrate(ms); }
+
+  /* ---------- Отрисовка ---------- */
+  function drawDisplay() {
+    var t = fmt(now());
+    var dot = t.lastIndexOf('.');
+    $('display').innerHTML = t.slice(0, dot) + '<small>' + t.slice(dot) + '</small>';
+    $('lapNow').textContent = (running || laps.length) ? 'Круг ' + (laps.length + 1) + ': ' + fmt(now() - lapBase) : '';
+  }
+  function tick() { drawDisplay(); if (running) raf = requestAnimationFrame(tick); }
+
+  function drawLaps() {
+    var box = $('laps');
+    if (!laps.length) { box.innerHTML = ''; return; }
+    var best = Infinity, worst = -1;
+    laps.forEach(function (l) { if (l.split < best) best = l.split; if (l.split > worst) worst = l.split; });
+    var html = '';
+    for (var i = laps.length - 1; i >= 0; i--) {
+      var l = laps[i], cls = '';
+      if (laps.length > 2) { if (l.split === best) cls = 'best'; else if (l.split === worst) cls = 'worst'; }
+      html += '<div class="lap-row ' + cls + '"><span class="n">' + (i + 1) + '</span><span class="split">' + fmt(l.split) + '</span><span class="tot">' + fmt(l.total) + '</span></div>';
     }
+    box.innerHTML = html;
+  }
 
-    function tick() {
-      display.textContent = fmt(elapsed + (performance.now() - startTime));
-      rafId = requestAnimationFrame(tick);
+  function drawButtons() {
+    var s = $('startBtn');
+    s.textContent = running ? 'Стоп' : (now() > 0 ? 'Продолжить' : 'Старт');
+    s.className = 'btn ' + (running ? 'stop' : 'go');
+    $('lapBtn').disabled = !running;
+    $('resetBtn').disabled = running || now() === 0;
+  }
+
+  /* ---------- Действия ---------- */
+  function start() {
+    startTs = Date.now(); running = true;
+    beep(880, 0.12); vibe(30);
+    drawButtons(); tick();
+  }
+  function stop() {
+    base = now(); running = false;
+    cancelAnimationFrame(raf);
+    beep(440, 0.18); vibe([20, 40, 20]);
+    drawDisplay(); drawButtons();
+  }
+  function lap() {
+    var t = now();
+    laps.push({ split: t - lapBase, total: t });
+    lapBase = t;
+    beep(660, 0.08); vibe(20);
+    drawLaps(); drawDisplay();
+  }
+  function reset() {
+    if (now() > 0) {
+      history.unshift({ date: Date.now(), total: base, laps: laps.slice() });
+      if (history.length > 50) history.pop();
+      save('sw_history', history);
     }
+    base = 0; lapBase = 0; laps = []; running = false;
+    vibe(15);
+    drawLaps(); drawDisplay(); drawButtons();
+  }
 
-    toggle.onclick = () => {
-      if (!running) {
-        startTime = performance.now();
-        running = true;
-        toggle.textContent = 'Пауза';
-        rafId = requestAnimationFrame(tick);
-      } else {
-        elapsed += performance.now() - startTime;
-        running = false;
-        toggle.textContent = 'Старт';
-        cancelAnimationFrame(rafId);
-      }
-    };
+  $('startBtn').onclick = function () { running ? stop() : start(); };
+  $('lapBtn').onclick = lap;
+  $('resetBtn').onclick = reset;
 
-    reset.onclick = () => {
-      running = false;
-      elapsed = 0;
-      cancelAnimationFrame(rafId);
-      toggle.textContent = 'Старт';
-      display.textContent = '00:00.00';
+  /* ---------- История ---------- */
+  function drawHistory() {
+    var box = $('historyList');
+    if (!history.length) { box.innerHTML = '<div class="empty">Пока пусто.<br>Нажми «Сброс» после замера, и он сохранится здесь.</div>'; return; }
+    box.innerHTML = history.map(function (h, i) {
+      var d = new Date(h.date);
+      var date = pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+      var more = h.laps.map(function (l, j) { return '<div><span>Круг ' + (j + 1) + '</span><span>' + fmt(l.split) + '</span></div>'; }).join('');
+      return '<div class="session" data-i="' + i + '"><div class="top"><span class="total">' + fmt(h.total) + '</span><span class="meta">' + date + '</span></div>' +
+             '<div class="meta">Кругов: ' + h.laps.length + '</div>' + (more ? '<div class="more">' + more + '</div>' : '') + '</div>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('.session'), function (el) {
+      el.onclick = function () { el.classList.toggle('open'); };
+    });
+  }
+
+  /* ---------- Настройки ---------- */
+  function applyTheme() {
+    document.documentElement.setAttribute('data-theme', settings.light ? 'light' : 'dark');
+    $('themeColor').setAttribute('content', settings.light ? '#f4f6f8' : '#0d1117');
+  }
+  function initSettings() {
+    $('optTheme').checked = settings.light;
+    $('optSound').checked = settings.sound;
+    $('optVibe').checked = settings.vibe;
+    $('optTheme').onchange = function () { settings.light = this.checked; save('sw_settings', settings); applyTheme(); };
+    $('optSound').onchange = function () { settings.sound = this.checked; save('sw_settings', settings); beep(660, 0.08); };
+    $('optVibe').onchange = function () { settings.vibe = this.checked; save('sw_settings', settings); vibe(40); };
+    $('clearBtn').onclick = function () {
+      if (!history.length) return;
+      if (confirm('Удалить всю историю замеров?')) { history = []; save('sw_history', history); drawHistory(); }
     };
-  </script>
+  }
+
+  /* ---------- Меню ---------- */
+  function openMenu(on) {
+    $('drawer').classList.toggle('show', on);
+    $('overlay').classList.toggle('show', on);
+  }
+  function showView(name) {
+    Array.prototype.forEach.call(document.querySelectorAll('.view'), function (v) { v.classList.remove('active'); });
+    $('v-' + name).classList.add('active');
+    Array.prototype.forEach.call(document.querySelectorAll('.nav'), function (n) {
+      n.classList.toggle('active', n.getAttribute('data-view') === name);
+    });
+    if (name === 'history') drawHistory();
+    openMenu(false);
+  }
+  $('menuBtn').onclick = function () { openMenu(true); };
+  $('overlay').onclick = function () { openMenu(false); };
+  Array.prototype.forEach.call(document.querySelectorAll('.nav'), function (n) {
+    n.onclick = function () { showView(n.getAttribute('data-view')); };
+  });
+
+  /* ---------- Старт ---------- */
+  applyTheme(); initSettings(); drawDisplay(); drawButtons();
+})();
+</script>
 </body>
 </html>
